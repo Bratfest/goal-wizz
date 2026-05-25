@@ -1,0 +1,202 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ───────────────────────────────────────────────
+
+enum SportName {
+  football
+  hockey
+  american_football
+  baseball
+}
+
+enum MatchStatus {
+  scheduled
+  live
+  halftime
+  break_period
+  finished
+  cancelled
+}
+
+enum ApiSource {
+  sofascore
+  fotmob
+  flashscore
+}
+
+enum EventType {
+  goal
+  yellow_card
+  red_card
+  penalty
+  var_review
+  corner
+  substitution
+  other
+}
+
+enum TeamSide {
+  home
+  away
+}
+
+enum UserTier {
+  public
+  free
+  premium
+}
+
+enum PeakZoneStatus {
+  pending
+  active
+  expired
+}
+
+enum ConfidenceLabel {
+  low
+  medium
+  high
+  critical
+}
+
+// ─── Models ──────────────────────────────────────────────
+
+model Sport {
+  id        String   @id @default(uuid())
+  name      SportName @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  matches Match[]
+
+  @@map("sports")
+}
+
+model Venue {
+  id        String   @id @default(uuid())
+  name      String
+  city      String?
+  country   String?
+  latitude  Float?
+  longitude Float?
+  timezone  String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  matches Match[]
+
+  @@map("venues")
+}
+
+model Match {
+  id             String      @id @default(uuid())
+  sportId        String      @map("sport_id")
+  venueId        String?     @map("venue_id")
+  homeTeam       String      @map("home_team")
+  awayTeam       String      @map("away_team")
+  scheduledStart DateTime    @map("scheduled_start") @db.Timestamptz
+  status         MatchStatus @default(scheduled)
+  period         String?
+  homeScore      Int         @default(0) @map("home_score")
+  awayScore      Int         @default(0) @map("away_score")
+  apiMatchId     String      @map("api_match_id")
+  apiSource      ApiSource   @map("api_source")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  sport     Sport          @relation(fields: [sportId], references: [id])
+  venue     Venue?         @relation(fields: [venueId], references: [id])
+  events    MatchEvent[]
+  peakZones PeakZone[]
+  trackedBy UserTrackedMatch[]
+
+  @@unique([apiMatchId, apiSource])
+  @@index([status])
+  @@index([scheduledStart])
+  @@map("matches")
+}
+
+model MatchEvent {
+  id          String    @id @default(uuid())
+  matchId     String    @map("match_id")
+  eventType   EventType @map("event_type")
+  minute      Int
+  second      Int?
+  team        TeamSide?
+  playerName  String?   @map("player_name")
+  description String?
+  apiEventId  String?   @map("api_event_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([apiEventId, matchId])
+  @@index([matchId])
+  @@map("match_events")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  tier         UserTier @default(free)
+  isAdmin      Boolean  @default(false) @map("is_admin")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  trackedMatches UserTrackedMatch[]
+
+  @@map("users")
+}
+
+model UserTrackedMatch {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  matchId   String   @map("match_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, matchId])
+  @@map("user_tracked_matches")
+}
+
+model PeakZone {
+  id              String         @id @default(uuid())
+  matchId         String         @map("match_id")
+  startTime       DateTime       @map("start_time") @db.Timestamptz
+  endTime         DateTime       @map("end_time") @db.Timestamptz
+  peakTime        DateTime       @map("peak_time") @db.Timestamptz
+  status          PeakZoneStatus @default(pending)
+  confidenceScore Float          @map("confidence_score")
+  confidenceLabel ConfidenceLabel @map("confidence_label")
+  isMerged        Boolean        @default(false) @map("is_merged")
+  mergedFrom      Json?          @map("merged_from") @db.JsonB
+  triggers        Json?          @db.JsonB
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId])
+  @@index([status])
+  @@map("peak_zones")
+}
+
+model PollingLog {
+  id        String   @id @default(uuid())
+  source    ApiSource
+  action    String
+  message   String
+  details   Json?    @db.JsonB
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("polling_logs")
+}
